@@ -76,6 +76,10 @@ def extract_youtube_id(url: str) -> Optional[str]:
                 return params["v"][0]
         elif parsed.path.startswith("/embed/"):
             return parsed.path.split("/")[-1]
+        elif parsed.path.startswith("/shorts/"):
+            return parsed.path.split("/")[-1]
+        elif parsed.path.startswith("/live/"):
+            return parsed.path.split("/")[-1]
     elif parsed.hostname == "youtu.be":
         return parsed.path[1:]
     return None
