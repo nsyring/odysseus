@@ -261,20 +261,13 @@ def trim_for_context(messages: List[Dict], context_length: int, reserve_tokens: 
                 break
         return _sanitize_tool_messages(result + protected_msgs + convo_msgs)
 
-    # Still too big — truncate the first system message (but keep more than 500 chars)
-    if essential_system:
-        sys_text = essential_system[0].get("content", "")
-        if len(sys_text) > 2000:
-            essential_system[0] = {"role": "system", "content": sys_text[:2000] + "\n[System prompt truncated for context limits]"}
-            trimmed = essential_system + convo_msgs
-            if estimate_tokens(trimmed) <= budget:
-                return _sanitize_tool_messages(essential_system + protected_msgs + convo_msgs)
-
-    # Still too big — drop older conversation turns BUT always keep the current
-    # user turn. If a pasted message alone exceeds the model context, truncate
-    # that message with a visible notice instead of dropping it; otherwise the
-    # model appears to "ignore" large pastes because it never receives them.
-    # Hermes-style: recent context matters more than old context.
+    # Still too big — drop older conversation turns FIRST, keeping the system
+    # prompt (agent instructions / tool sections) intact and always keeping the
+    # current user turn. Recent context matters more than old context, and the
+    # system prompt matters more than old chatter, so the system message is only
+    # truncated below as a last resort. If a pasted message alone exceeds the
+    # model context, truncate that message with a visible notice instead of
+    # dropping it; otherwise the model appears to "ignore" large pastes.
     PROTECT_RECENT = 10
     current_msg = convo_msgs[-1:] if convo_msgs else []
     prior_convo = convo_msgs[:-1] if convo_msgs else []
@@ -285,10 +278,17 @@ def trim_for_context(messages: List[Dict], context_length: int, reserve_tokens: 
             old_msgs.pop(0)
         convo_msgs = old_msgs + recent_msgs
     else:
-        convo_msgs = prior_convo + current_msg
+        prior_convo = list(prior_convo)
         while prior_convo and estimate_tokens(essential_system + prior_convo + current_msg) > budget:
             prior_convo.pop(0)
         convo_msgs = prior_convo + current_msg
+
+    # Last resort — only if the system prompt plus protected/current context
+    # still overflows do we truncate the (first) system message.
+    if essential_system and estimate_tokens(essential_system + protected_msgs + convo_msgs) > budget:
+        sys_text = essential_system[0].get("content", "")
+        if len(sys_text) > 2000:
+            essential_system[0] = {"role": "system", "content": sys_text[:2000] + "\n[System prompt truncated for context limits]"}
 
     # If the current message itself is too large, shrink only that message.
     if current_msg and estimate_tokens(essential_system + protected_msgs + convo_msgs) > budget:
